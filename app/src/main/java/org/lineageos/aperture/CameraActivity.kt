@@ -197,6 +197,9 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
     private val landscapeConstraintSet by lazy { loadConstraintSet(R.layout.activity_camera_land) }
     private var isLandscapeLayout: Boolean? = null
 
+    // Requested orientation to go back to once the video recording ends
+    private var orientationBeforeLock: Int? = null
+
     /**
      * The currently shown URI.
      */
@@ -905,6 +908,11 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
 
                 // Update camera mode selector
                 cameraModeSelectorLayout.setCameraState(cameraState)
+
+                // Keep the window still while a video is recorded
+                lockOrientation(
+                    cameraState == CameraState.PRE_RECORDING_VIDEO || cameraState.isRecordingVideo
+                )
             }
         }
 
@@ -1483,6 +1491,25 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
         when (animation) {
             VideoRecordingStateAnimation.Init -> drawable.reset()
             else -> drawable.start()
+        }
+    }
+
+    /**
+     * Large screens ignore the portrait request of the activity and rotate the window, which
+     * restarts the camera session and breaks the frames of a video. "locked" is still honored
+     * there (it is not an explicit portrait or landscape request), so use it while recording.
+     */
+    private fun lockOrientation(lock: Boolean) {
+        if (lock) {
+            if (orientationBeforeLock == null) {
+                orientationBeforeLock = requestedOrientation
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
+            }
+        } else {
+            orientationBeforeLock?.let {
+                requestedOrientation = it
+                orientationBeforeLock = null
+            }
         }
     }
 
