@@ -26,6 +26,7 @@ import androidx.camera.video.Quality
 import androidx.camera.video.Recording
 import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.LifecycleCameraController
+import androidx.camera.view.startPersistentRecording
 import androidx.camera.view.video.AudioConfig
 import androidx.core.animation.addListener
 import androidx.core.content.ContextCompat
@@ -1183,8 +1184,10 @@ class CameraViewModel(application: Application) : ApertureViewModel(application)
         viewModelScope.launch {
             delay(delayTime)
 
-            // Start recording
-            videoRecording.value = cameraController.startRecording(
+            // Start recording. Persistent, so a camera rebind (the window rotating on a large
+            // screen gives the preview a new viewport) does not cut the video.
+            videoRecording.value = cameraController.startPersistentRecording(
+                applicationContext,
                 outputOptions,
                 videoAudioConfig,
                 cameraExecutor,
