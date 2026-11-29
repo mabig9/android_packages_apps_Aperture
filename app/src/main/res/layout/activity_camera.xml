@@ -13,6 +13,8 @@
     android:keepScreenOn="true"
     tools:context=".CameraActivity">
 
+    <!-- Landscape windows (large screens) use the constraints of activity_camera_land.xml -->
+
     <androidx.camera.view.PreviewView
         android:id="@+id/viewFinder"
         android:layout_width="0dp"
@@ -216,11 +218,23 @@
         app:layout_constraintStart_toStartOf="parent">
 
         <com.google.android.material.divider.MaterialDivider
+            android:id="@+id/secondaryBottomBarDivider"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent" />
+
+        <!-- Shown instead of the divider above when the bar is vertical (landscape) -->
+        <View
+            android:id="@+id/secondaryBottomBarVerticalDivider"
+            android:layout_width="1dp"
+            android:layout_height="0dp"
+            android:background="?attr/colorOutlineVariant"
+            android:visibility="gone"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
 
         <ImageButton
             android:id="@+id/proButton"

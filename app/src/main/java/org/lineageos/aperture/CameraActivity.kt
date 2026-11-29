@@ -10,6 +10,7 @@ import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Rect
@@ -37,6 +38,7 @@ import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.LinearLayoutCompat
 import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.AspectRatio
@@ -55,6 +57,7 @@ import androidx.camera.view.ScreenFlashView
 import androidx.camera.viewfinder.core.ZoomGestureDetector
 import androidx.cardview.widget.CardView
 import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.constraintlayout.widget.ConstraintSet
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -169,6 +172,7 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
     private val levelerView by lazy { findViewById<LevelerView>(R.id.levelerView) }
     private val mainLayout by lazy { findViewById<ConstraintLayout>(R.id.mainLayout) }
     private val micButton by lazy { findViewById<Button>(R.id.micButton) }
+    private val primaryBarLayout by lazy { findViewById<ConstraintLayout>(R.id.primaryBarLayout) }
     private val previewBlurView by lazy { findViewById<PreviewBlurView>(R.id.previewBlurView) }
     private val proButton by lazy { findViewById<ImageButton>(R.id.proButton) }
     private val screenFlashView by lazy { findViewById<ScreenFlashView>(R.id.screenFlashView) }
@@ -187,6 +191,11 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
 
     // System services
     private val keyguardManager by lazy { getSystemService(KeyguardManager::class.java) }
+
+    // Constraints for portrait and landscape windows, see activity_camera_land.xml
+    private val portraitConstraintSet by lazy { loadConstraintSet(R.layout.activity_camera) }
+    private val landscapeConstraintSet by lazy { loadConstraintSet(R.layout.activity_camera_land) }
+    private var isLandscapeLayout: Boolean? = null
 
     /**
      * The currently shown URI.
@@ -429,6 +438,9 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
             windowInsets
         }
 
+        // Large screens rotate the window even though the activity asks for portrait
+        updateLayoutForWindowOrientation()
+
         // Set secondary top bar button callbacks
         aspectRatioButton.setOnClickListener { viewModel.cyclePhotoAspectRatio() }
         videoQualityButton.setOnClickListener { viewModel.cycleVideoQuality() }
@@ -632,7 +644,13 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
         }
     }
 
-    override fun onDestroy() {
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+
+        updateLayoutForWindowOrientation()
+    }
+
+        override fun onDestroy() {
         // Detach CameraController from ScreenFlashView
         screenFlashView.setController(null)
 
@@ -1466,6 +1484,68 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
             VideoRecordingStateAnimation.Init -> drawable.reset()
             else -> drawable.start()
         }
+    }
+
+    private fun loadConstraintSet(layoutResId: Int) = ConstraintSet().apply {
+        load(this@CameraActivity, layoutResId)
+
+        // These cover the window either way, and <include> has no size to load
+        clear(R.id.capturePreviewLayout)
+        clear(R.id.screenFlashView)
+
+        // The secondary bar divider is not part of the activity state
+        isForceId = false
+        for (id in knownIds) {
+            if (id != R.id.secondaryBottomBarDivider && id != R.id.secondaryBottomBarVerticalDivider) {
+                setVisibilityMode(id, ConstraintSet.VISIBILITY_MODE_IGNORE)
+            }
+        }
+    }
+
+    /**
+     * Put the bars below the viewfinder in a portrait window and next to it in a landscape one.
+     * The activity handles orientation changes itself, so this swaps constraint sets instead of
+     * inflating another layout.
+     */
+    private fun updateLayoutForWindowOrientation() {
+        val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (isLandscape == isLandscapeLayout) {
+            return
+        }
+        isLandscapeLayout = isLandscape
+
+        val constraintSet = if (isLandscape) landscapeConstraintSet else portraitConstraintSet
+        for (layout in listOf(mainLayout, secondaryBottomBarLayout, primaryBarLayout)) {
+            constraintSet.applyKeepingViewState(layout)
+        }
+
+        lensSelectorLayout.orientation = when (isLandscape) {
+            true -> LinearLayoutCompat.VERTICAL
+            false -> LinearLayoutCompat.HORIZONTAL
+        }
+
+        // applyTo() reset the margins set from the window insets
+        ViewCompat.requestApplyInsets(mainLayout)
+    }
+
+    /**
+     * [ConstraintSet.applyTo] also applies the alpha and transforms stored in the set, so store
+     * the current ones first: views are rotated and faded at runtime.
+     */
+    private fun ConstraintSet.applyKeepingViewState(layout: ConstraintLayout) {
+        val ids = knownIds.toSet()
+        for (child in layout.children) {
+            if (child.id !in ids) {
+                continue
+            }
+            setAlpha(child.id, child.alpha)
+            setRotation(child.id, child.rotation)
+            setScaleX(child.id, child.scaleX)
+            setScaleY(child.id, child.scaleY)
+            setTranslationX(child.id, child.translationX)
+            setTranslationY(child.id, child.translationY)
+        }
+        applyTo(layout)
     }
 
     /**
