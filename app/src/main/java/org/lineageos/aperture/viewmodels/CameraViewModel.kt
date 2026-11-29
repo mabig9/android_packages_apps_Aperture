@@ -12,11 +12,16 @@ import android.content.IntentFilter
 import android.graphics.ImageFormat
 import android.location.LocationManager
 import android.net.Uri
+import android.hardware.display.DisplayManager
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
+import android.view.Display
 import android.view.OrientationEventListener
+import android.view.Surface
 import androidx.camera.core.AspectRatio
 import androidx.camera.core.ExperimentalZeroShutterLag
 import androidx.camera.core.ImageCapture
@@ -45,6 +50,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
@@ -297,14 +303,51 @@ class CameraViewModel(application: Application) : ApertureViewModel(application)
     val cameraState = MutableStateFlow(CameraState.IDLE)
 
     /**
-     * Current screen rotation.
+     * Rotation of the default display in degrees, as drawn content is rotated.
+     * Phones keep this at 0 since the activity is locked to portrait, but large screens ignore
+     * that lock and rotate the window with the device.
      */
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val screenRotation = orientation
-        .filter { it != OrientationEventListener.ORIENTATION_UNKNOWN }
-        .mapLatest { orientation ->
-            Rotation.fromDegreesInAperture(orientation)
+    private val displayRotation = callbackFlow {
+        val displayManager = applicationContext.getSystemService(DisplayManager::class.java)
+
+        fun currentRotation() = when (
+            displayManager.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
+        ) {
+            Surface.ROTATION_90 -> 90
+            Surface.ROTATION_180 -> 180
+            Surface.ROTATION_270 -> 270
+            else -> 0
         }
+
+        val displayListener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+            override fun onDisplayRemoved(displayId: Int) = Unit
+            override fun onDisplayChanged(displayId: Int) {
+                if (displayId == Display.DEFAULT_DISPLAY) {
+                    trySend(currentRotation())
+                }
+            }
+        }
+
+        trySend(currentRotation())
+        displayManager.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
+
+        awaitClose {
+            displayManager.unregisterDisplayListener(displayListener)
+        }
+    }
+        .distinctUntilChanged()
+
+    /**
+     * Current screen rotation, relative to the window. Views are rotated by its compensation
+     * value, so it must not count the part of the device rotation the window already follows.
+     */
+    val screenRotation = combine(
+        orientation.filter { it != OrientationEventListener.ORIENTATION_UNKNOWN },
+        displayRotation,
+    ) { orientation, displayRotation ->
+        Rotation.fromDegreesInAperture((orientation + displayRotation) % 360)
+    }
         .flowOn(Dispatchers.IO)
         .stateIn(
             viewModelScope,
